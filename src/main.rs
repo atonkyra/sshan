@@ -11,7 +11,6 @@ use anyhow::{Context, Result, bail};
 use clap::Parser;
 use tokio::sync::Semaphore;
 
-use input::KeyEntry;
 use output::Format;
 use probe::{Options, Status};
 
@@ -38,7 +37,11 @@ use probe::{Options, Status};
 #[derive(Parser, Debug)]
 #[command(version, verbatim_doc_comment)]
 struct Cli {
-    /// File with one `<username> <key-type> <base64> [comment]` per line
+    /// Usernames to test; repeat the option or separate with commas
+    #[arg(short, long = "user", value_name = "USER", value_delimiter = ',', required = true)]
+    users: Vec<String>,
+
+    /// authorized_keys-style file with the public keys to test
     #[arg(short, long)]
     keys: PathBuf,
 
@@ -62,10 +65,6 @@ struct Cli {
     #[arg(short, long, default_value_t = 22)]
     port: u16,
 
-    /// Probe every key against every user, not only the listed pairs
-    #[arg(long)]
-    cross: bool,
-
     /// Probes per connection before reconnecting (keep below the server's MaxAuthTries)
     #[arg(long, default_value_t = 5)]
     probes_per_conn: usize,
@@ -88,51 +87,16 @@ struct Cli {
     known_hosts: Option<PathBuf>,
 }
 
-/// Group the probes by user, keeping file order, and drop duplicates.
-fn build_jobs(entries: &[KeyEntry], cross: bool) -> Vec<(String, Vec<KeyEntry>)> {
-    let mut jobs: Vec<(String, Vec<KeyEntry>)> = Vec::new();
-    let mut add = |user: &str, e: &KeyEntry| {
-        let idx = match jobs.iter().position(|(u, _)| u == user) {
-            Some(i) => i,
-            None => {
-                jobs.push((user.to_string(), Vec::new()));
-                jobs.len() - 1
-            }
-        };
-        let keys = &mut jobs[idx].1;
-        if !keys.iter().any(|k| k.key.key_data() == e.key.key_data()) {
-            keys.push(e.clone());
-        }
-    };
-    if cross {
-        let mut users: Vec<&str> = Vec::new();
-        for e in entries {
-            if !users.contains(&e.user.as_str()) {
-                users.push(&e.user);
-            }
-        }
-        for u in &users {
-            for e in entries {
-                add(u, e);
-            }
-        }
-    } else {
-        for e in entries {
-            add(&e.user, e);
-        }
-    }
-    jobs
-}
-
 async fn run(cli: Cli) -> Result<ExitCode> {
     let read = |p: &PathBuf| {
         std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))
     };
-    let entries = input::parse_keys(&read(&cli.keys)?)
+    let users = input::parse_users(&cli.users)?;
+    let keys = input::parse_authorized_keys(&read(&cli.keys)?)
         .with_context(|| format!("parsing {}", cli.keys.display()))?;
     let servers = input::parse_servers(&read(&cli.servers)?, cli.port)
         .with_context(|| format!("parsing {}", cli.servers.display()))?;
-    if entries.is_empty() {
+    if keys.is_empty() {
         bail!("no keys in {}", cli.keys.display());
     }
     if servers.is_empty() {
@@ -159,22 +123,23 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         drop_retries: cli.drop_retries,
         drop_backoff: Duration::from_secs(cli.drop_backoff),
     });
-    let jobs = Arc::new(build_jobs(&entries, cli.cross));
-    let total: usize = jobs.iter().map(|(_, k)| k.len()).sum::<usize>() * servers.len();
+    let total = servers.len() * users.len() * keys.len();
     eprintln!(
-        "probing {} servers × {} (user, key) pairs = {total} probes",
+        "probing {} servers × {} users × {} keys = {total} probes",
         servers.len(),
-        total / servers.len()
+        users.len(),
+        keys.len()
     );
+    let (users, keys) = (Arc::new(users), Arc::new(keys));
 
     let sem = Arc::new(Semaphore::new(cli.concurrency));
     let tasks: Vec<_> = servers
         .into_iter()
         .map(|server| {
-            let (sem, jobs, opts) = (sem.clone(), jobs.clone(), opts.clone());
+            let (sem, users, keys, opts) = (sem.clone(), users.clone(), keys.clone(), opts.clone());
             tokio::spawn(async move {
                 let _permit = sem.acquire_owned().await.unwrap();
-                probe::probe_server(&server, &jobs, &opts).await
+                probe::probe_server(&server, &users, &keys, &opts).await
             })
         })
         .collect();
@@ -205,32 +170,5 @@ async fn main() -> ExitCode {
             eprintln!("error: {e:#}");
             ExitCode::from(2)
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const A: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
-    const B: &str = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFX4/OgeyOjAFO3qzTjQBDZmPLo3IO7f11pfr0oJkurjGcj4XhRgaESH5pV7zrMIPtsSovyEd/SrJ58iXr3sbWk=";
-
-    fn entries() -> Vec<KeyEntry> {
-        input::parse_keys(&format!("alice {A}\nbob {B}\nalice {A} dup\n")).unwrap()
-    }
-
-    #[test]
-    fn jobs_pairs() {
-        let j = build_jobs(&entries(), false);
-        assert_eq!(j.len(), 2);
-        assert_eq!((j[0].0.as_str(), j[0].1.len()), ("alice", 1));
-        assert_eq!((j[1].0.as_str(), j[1].1.len()), ("bob", 1));
-    }
-
-    #[test]
-    fn jobs_cross() {
-        let j = build_jobs(&entries(), true);
-        assert_eq!(j.len(), 2);
-        assert!(j.iter().all(|(_, k)| k.len() == 2));
     }
 }

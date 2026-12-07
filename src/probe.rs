@@ -20,7 +20,7 @@ use russh::keys::agent::AgentIdentity;
 use russh::keys::{Algorithm, HashAlg, PublicKey, PublicKeyOrCertificate};
 use serde::Serialize;
 
-use crate::input::{KeyEntry, Server};
+use crate::input::Server;
 
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -298,19 +298,20 @@ async fn probe_one(conn: &mut Conn, user: &str, key: &PublicKey, opts: &Options)
     }
 }
 
-/// Probe every (user, key) pair against one server, one user at a time.
+/// Probe every key for every user against one server, one user at a time.
 pub async fn probe_server(
     server: &Server,
-    jobs: &[(String, Vec<KeyEntry>)],
+    users: &[String],
+    keys: &[PublicKey],
     opts: &Options,
 ) -> Vec<ProbeResult> {
     let label = server.label();
     let host_key = Arc::new(Mutex::new(None::<HostKeyInfo>));
-    let mut raw: Vec<(&str, &KeyEntry, Status, String)> = Vec::new();
+    let mut raw: Vec<(&str, &PublicKey, Status, String)> = Vec::new();
     // Lowered when the server cuts a connection short (MaxAuthTries below our limit).
     let mut limit = opts.probes_per_conn;
 
-    'users: for (user, keys) in jobs {
+    'users: for (ui, user) in users.iter().enumerate() {
         let mut conn: Option<Conn> = None;
         let mut i = 0;
         let mut retried = false;
@@ -328,9 +329,9 @@ pub async fn probe_server(
                     Err(e) => {
                         // The server is unreachable (or its host key refused):
                         // every remaining probe on it fails the same way.
-                        for (u, ks) in jobs.iter().skip_while(|(u, _)| u != user) {
-                            let start = if u == user { i } else { 0 };
-                            for k in &ks[start..] {
+                        for (uj, u) in users.iter().enumerate().skip(ui) {
+                            let start = if uj == ui { i } else { 0 };
+                            for k in &keys[start..] {
                                 raw.push((u, k, Status::Error, e.clone()));
                             }
                         }
@@ -339,7 +340,7 @@ pub async fn probe_server(
                 }
             }
             let c = conn.as_mut().unwrap();
-            match probe_one(c, user, &keys[i].key, opts).await {
+            match probe_one(c, user, &keys[i], opts).await {
                 Outcome::Done(status, detail) => {
                     raw.push((user, &keys[i], status, detail));
                 }
@@ -367,12 +368,12 @@ pub async fn probe_server(
 
     let hk = host_key.lock().unwrap().clone().unwrap_or_default();
     raw.into_iter()
-        .map(|(user, entry, status, detail)| ProbeResult {
+        .map(|(user, key, status, detail)| ProbeResult {
             server: label.clone(),
             user: user.to_string(),
-            key_type: entry.key.algorithm().as_str().to_string(),
-            key_fingerprint: entry.key.fingerprint(HashAlg::Sha256).to_string(),
-            key_comment: entry.key.comment().to_string(),
+            key_type: key.algorithm().as_str().to_string(),
+            key_fingerprint: key.fingerprint(HashAlg::Sha256).to_string(),
+            key_comment: key.comment().to_string(),
             status,
             detail,
             host_key_type: hk.key_type.clone(),

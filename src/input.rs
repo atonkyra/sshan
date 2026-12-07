@@ -2,13 +2,7 @@
 
 use anyhow::{Context, Result, bail};
 use russh::keys::PublicKey;
-
-/// One `<username> <authorized_keys-style public key>` line.
-#[derive(Debug, Clone)]
-pub struct KeyEntry {
-    pub user: String,
-    pub key: PublicKey,
-}
+use russh::keys::ssh_key::authorized_keys;
 
 /// A server to probe.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,21 +30,34 @@ fn content_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
         .filter(|(_, l)| !l.is_empty() && !l.starts_with('#'))
 }
 
-/// Parse the keys file: `<username> <key-type> <base64> [comment]` per line.
-pub fn parse_keys(text: &str) -> Result<Vec<KeyEntry>> {
-    content_lines(text)
-        .map(|(n, line)| {
-            let (user, key) = line
-                .split_once(char::is_whitespace)
-                .with_context(|| format!("line {n}: expected `<username> <public key>`"))?;
-            let key = PublicKey::from_openssh(key.trim())
-                .with_context(|| format!("line {n}: invalid public key for user {user:?}"))?;
-            Ok(KeyEntry {
-                user: user.to_string(),
-                key,
-            })
-        })
-        .collect()
+/// Parse an authorized_keys file: `[options] <key-type> <base64> [comment]` per line.
+/// Duplicate keys (same key material, e.g. with different options) are kept once.
+pub fn parse_authorized_keys(text: &str) -> Result<Vec<PublicKey>> {
+    let mut keys: Vec<PublicKey> = Vec::new();
+    for (n, line) in content_lines(text) {
+        let entry: authorized_keys::Entry = line
+            .parse()
+            .with_context(|| format!("line {n}: invalid authorized_keys entry"))?;
+        let key = entry.public_key();
+        if !keys.iter().any(|k| k.key_data() == key.key_data()) {
+            keys.push(key.clone());
+        }
+    }
+    Ok(keys)
+}
+
+/// Validate and de-duplicate usernames, keeping their order.
+pub fn parse_users(raw: &[String]) -> Result<Vec<String>> {
+    let mut users: Vec<String> = Vec::new();
+    for u in raw.iter().map(|u| u.trim()) {
+        if u.is_empty() || u.contains(|c: char| c.is_whitespace() || c.is_control()) {
+            bail!("invalid username {u:?}");
+        }
+        if !users.iter().any(|x| x == u) {
+            users.push(u.to_string());
+        }
+    }
+    Ok(users)
 }
 
 /// Parse the servers file: `host`, `host:port` or `[ipv6]:port` per line.
@@ -104,21 +111,27 @@ mod tests {
     const ED: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
 
     #[test]
-    fn keys_ok() {
-        let text = format!("# comment\n\nalice {ED} alice@laptop\n  bob   {ED}\n");
-        let keys = parse_keys(&text).unwrap();
-        assert_eq!(keys.len(), 2);
-        assert_eq!(keys[0].user, "alice");
-        assert_eq!(keys[0].key.comment().to_string(), "alice@laptop");
-        assert_eq!(keys[1].user, "bob");
+    fn authorized_keys_ok() {
+        let text = format!(
+            "# comment\n\n{ED} alice@laptop\nfrom=\"10.0.0.0/8\",no-pty {ED} same key again\n"
+        );
+        let keys = parse_authorized_keys(&text).unwrap();
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].comment().to_string(), "alice@laptop");
     }
 
     #[test]
-    fn keys_errors_have_line_numbers() {
-        let err = parse_keys("alice\n").unwrap_err();
-        assert!(format!("{err:#}").contains("line 1"));
-        let err = parse_keys(&format!("alice {ED}\nbob ssh-ed25519 notbase64\n")).unwrap_err();
-        assert!(format!("{err:#}").contains("line 2"));
+    fn authorized_keys_errors_have_line_numbers() {
+        let err = parse_authorized_keys(&format!("{ED}\n\nssh-ed25519 notbase64\n")).unwrap_err();
+        assert!(format!("{err:#}").contains("line 3"), "{err:#}");
+    }
+
+    #[test]
+    fn users() {
+        let raw = ["alice", " bob ", "alice"].map(String::from);
+        assert_eq!(parse_users(&raw).unwrap(), ["alice", "bob"]);
+        assert!(parse_users(&["".into()]).is_err());
+        assert!(parse_users(&["a b".into()]).is_err());
     }
 
     #[test]

@@ -16,15 +16,17 @@ This covers `authorized_keys`, `AuthorizedKeysCommand` and the like. sshan is bu
 
 ```
 cargo build --release
-./target/release/sshan --keys keys.txt --servers servers.txt [--format table|json|csv]
+./target/release/sshan --user alice,deploy --keys keys.pub --servers servers.txt [--format table|json|csv]
 ```
 
-`keys.txt` has one `<username> <public key in authorized_keys format>` per line:
+`--user`/`-u` gives the usernames to test. Repeat the option (`-u alice -u bob`) or separate names with commas (`-u alice,bob`).
+
+`--keys`/`-k` is a file in `authorized_keys` format. Every key in it is tested for every user. Option prefixes (`from="…",no-pty …`), comments, and blank lines are allowed, so you can point it at an existing `authorized_keys` file or concatenate `.pub` files:
 
 ```
-# user   key
-alice    ecdsa-sha2-nistp256 AAAAE2VjZHNh... alice@laptop
-deploy   ssh-ed25519 AAAAC3NzaC1lZDI1... ci
+# keys to look for
+ecdsa-sha2-nistp256 AAAAE2VjZHNh... alice@laptop
+from="10.0.0.0/8" ssh-ed25519 AAAAC3NzaC1lZDI1... ci
 ```
 
 `servers.txt` has one `host`, `host:port`, or `[ipv6]:port` per line.
@@ -33,7 +35,6 @@ Useful options:
 
 | Option | Meaning |
 |---|---|
-| `--cross` | probe every key against every user in the file, not only the listed pairs |
 | `--concurrency N` | servers probed in parallel (default 32); probes on one server run one after another |
 | `--probes-per-conn N` | probes per connection (default 5); lowered automatically if a server's MaxAuthTries is lower |
 | `--drop-retries N`, `--drop-backoff S` | wait and retry when a server drops connections (see below) |

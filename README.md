@@ -76,6 +76,20 @@ cargo build && tests/e2e.sh  # end-to-end, needs sshd + ssh-keygen; no root
 
 CI (`.github/workflows/ci.yml`) runs formatting, clippy, the unit tests, a release build, and the end-to-end test on every push and pull request.
 
+## Releases
+
+Prebuilt binaries for Linux (static musl), Windows and macOS on x86_64 and arm64 are on the GitHub Releases page, with a `SHA256SUMS` file.
+
+To cut a release, bump `version` in `Cargo.toml`, commit, then tag and push:
+
+```
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+`.github/workflows/release.yml` checks that the tag matches `Cargo.toml`, builds all six targets, and publishes the release.
+
+The macOS binaries are not notarized. If macOS blocks one downloaded through a browser, run `xattr -d com.apple.quarantine sshan`.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).

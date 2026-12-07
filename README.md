@@ -1,0 +1,67 @@
+# sshan
+
+Checks which SSH public keys servers would accept for which users, without logging in and without any private key.
+
+It was written to find out where `ecdsa-sha2-nistp256` (P-256) keys still give access, but it works for any key type.
+
+## How it works
+
+For each (server, user, key), sshan sends a `publickey` userauth request **without a signature** (RFC 4252 §7). The server replies in one of two ways:
+- `SSH_MSG_USERAUTH_PK_OK` if it would accept the key for that user → **ACCEPTED**
+- `SSH_MSG_USERAUTH_FAILURE` otherwise → **rejected**
+
+This covers `authorized_keys`, `AuthorizedKeysCommand` and the like. sshan is built on [russh](https://crates.io/crates/russh) with the `ring` crypto backend. It doesn't need OpenSSL, cmake or the ssh binary.
+
+## Usage
+
+```
+cargo build --release
+./target/release/sshan --keys keys.txt --servers servers.txt [--format table|json|csv]
+```
+
+`keys.txt` has one `<username> <public key in authorized_keys format>` per line:
+
+```
+# user   key
+alice    ecdsa-sha2-nistp256 AAAAE2VjZHNh... alice@laptop
+deploy   ssh-ed25519 AAAAC3NzaC1lZDI1... ci
+```
+
+`servers.txt` has one `host`, `host:port`, or `[ipv6]:port` per line.
+
+Useful options:
+
+| Option | Meaning |
+|---|---|
+| `--cross` | probe every key against every user in the file, not only the listed pairs |
+| `--concurrency N` | servers probed in parallel (default 32); probes on one server run one after another |
+| `--probes-per-conn N` | probes per connection (default 5); lowered automatically if a server's MaxAuthTries is lower |
+| `--drop-retries N`, `--drop-backoff S` | wait and retry when a server drops connections (see below) |
+| `--strict-host-keys [--known-hosts F]` | refuse servers whose host key isn't in known_hosts (by default any host key is accepted and recorded, since probes carry no secrets) |
+
+Exit status:
+- `0`: no key accepted
+- `1`: at least one key accepted
+- `2`: usage or input error
+- `3`: nothing accepted, but some probes failed
+
+The table also shows each server's host key type. The summary flags servers that present a P-256 host key.
+
+## Caveats
+
+- **Probes show up in auth logs** as failed publickey attempts and may trip fail2ban or similar. Allow-list the scanning host.
+- **OpenSSH ≥ 9.8 `PerSourcePenalties`**: each connection that ends without authenticating adds 5s of penalty to the source address. From 15s on, sshd drops new connections from it for a while. sshan detects the drops, then waits and retries with exponential backoff (15s, 30s, …). For large scans, put the scanner in `PerSourcePenaltyExemptList`.
+- **"rejected" means not usable from the scanning host.** That covers:
+  - keys disabled through `PubkeyAcceptedAlgorithms`
+  - `from=` restrictions that exclude the scanner, so the key may still work from elsewhere
+  - users that don't exist
+- Only scan servers you're authorized to audit.
+
+## Tests
+
+`cargo test` runs the parser unit tests. End-to-end, sshan was checked against an unprivileged OpenSSH 10.0 sshd with these results:
+- the authorized P-256 and RSA keys were ACCEPTED
+- an unauthorized ed25519 key was rejected
+- an unknown user was rejected
+- 10 keys with MaxAuthTries=3 gave correct results through reconnects and penalty backoff
+- strict host-key mode caught a changed key

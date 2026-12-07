@@ -61,12 +61,20 @@ The table also shows each server's host key type. The summary flags servers that
 
 ## Tests
 
-`cargo test` runs the parser unit tests. End-to-end, sshan was checked against an unprivileged OpenSSH 10.0 sshd with these results:
-- the authorized P-256 and RSA keys were ACCEPTED
-- an unauthorized ed25519 key was rejected
-- an unknown user was rejected
-- 10 keys with MaxAuthTries=3 gave correct results through reconnects and penalty backoff
-- strict host-key mode caught a changed key
+```
+cargo test                 # unit tests
+cargo build && tests/e2e.sh  # end-to-end, needs sshd + ssh-keygen; no root
+```
+
+`tests/e2e.sh` starts an unprivileged OpenSSH sshd on 127.0.0.1:22022 with throwaway keys. It then checks:
+- accepted and rejected results per user, and the exit codes
+- keys read from stdin
+- unreachable servers
+- reconnecting when there are more keys than MaxAuthTries allows
+- combining `--server` with `--servers-file`
+- strict host-key checking
+
+CI (`.github/workflows/ci.yml`) runs formatting, clippy, the unit tests, a release build, and the end-to-end test on every push and pull request.
 
 ## License
 

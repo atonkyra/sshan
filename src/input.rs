@@ -5,7 +5,7 @@ use russh::keys::PublicKey;
 use russh::keys::ssh_key::authorized_keys;
 
 /// A server to probe.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Server {
     pub host: String,
     pub port: u16,

@@ -16,12 +16,13 @@ This covers `authorized_keys`, `AuthorizedKeysCommand` and the like. sshan is bu
 
 ```
 cargo build --release
-./target/release/sshan --user alice,deploy --keys keys.pub --servers servers.txt [--format table|json|csv]
+./target/release/sshan --user alice,deploy --keys keys.pub --server web1,db1:2222 [--format table|json|csv]
+./target/release/sshan -u alice -k keys.pub -S servers.txt
 ```
 
 `--user`/`-u` gives the usernames to test. Repeat the option (`-u alice -u bob`) or separate names with commas (`-u alice,bob`).
 
-`--keys`/`-k` is a file in `authorized_keys` format. Every key in it is tested for every user. Option prefixes (`from="…",no-pty …`), comments, and blank lines are allowed, so you can point it at an existing `authorized_keys` file or concatenate `.pub` files:
+`--keys`/`-k` is a file in `authorized_keys` format, or `-` to read it from stdin (e.g. `cat *.pub | sshan -k - …`). Every key in it is tested for every user. Option prefixes (`from="…",no-pty …`), comments, and blank lines are allowed, so you can point it at an existing `authorized_keys` file or concatenate `.pub` files:
 
 ```
 # keys to look for
@@ -29,7 +30,7 @@ ecdsa-sha2-nistp256 AAAAE2VjZHNh... alice@laptop
 from="10.0.0.0/8" ssh-ed25519 AAAAC3NzaC1lZDI1... ci
 ```
 
-`servers.txt` has one `host`, `host:port`, or `[ipv6]:port` per line.
+Servers are given with `--server`/`-s` as `host`, `host:port`, or `[ipv6]:port`. Repeat the option or separate servers with commas. You can also use `--servers-file`/`-S`, a file with one server per line. Both can be combined; duplicates are probed once.
 
 Useful options:
 

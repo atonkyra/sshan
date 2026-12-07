@@ -41,13 +41,19 @@ struct Cli {
     #[arg(short, long = "user", value_name = "USER", value_delimiter = ',', required = true)]
     users: Vec<String>,
 
-    /// authorized_keys-style file with the public keys to test
+    /// authorized_keys-style file with the public keys to test; `-` reads stdin
     #[arg(short, long)]
     keys: PathBuf,
 
-    /// File with one `host`, `host:port` or `[ipv6]:port` per line
-    #[arg(short, long)]
-    servers: PathBuf,
+    /// Server to probe as `host`, `host:port` or `[ipv6]:port`; repeat the option or
+    /// separate with commas
+    #[arg(short, long = "server", value_name = "HOST[:PORT]", value_delimiter = ',',
+          required_unless_present = "servers_file")]
+    servers: Vec<String>,
+
+    /// File with one server per line, in the same formats as --server
+    #[arg(short = 'S', long, value_name = "FILE")]
+    servers_file: Option<PathBuf>,
 
     /// Output format
     #[arg(short, long, value_enum, default_value = "table")]
@@ -89,18 +95,37 @@ struct Cli {
 
 async fn run(cli: Cli) -> Result<ExitCode> {
     let read = |p: &PathBuf| {
-        std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))
+        if p.as_os_str() == "-" {
+            std::io::read_to_string(std::io::stdin()).context("reading stdin")
+        } else {
+            std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))
+        }
+    };
+    let keys_name = if cli.keys.as_os_str() == "-" {
+        "stdin".to_string()
+    } else {
+        cli.keys.display().to_string()
     };
     let users = input::parse_users(&cli.users)?;
     let keys = input::parse_authorized_keys(&read(&cli.keys)?)
-        .with_context(|| format!("parsing {}", cli.keys.display()))?;
-    let servers = input::parse_servers(&read(&cli.servers)?, cli.port)
-        .with_context(|| format!("parsing {}", cli.servers.display()))?;
+        .with_context(|| format!("parsing {keys_name}"))?;
+    let mut servers = Vec::new();
+    for s in &cli.servers {
+        servers.push(input::parse_server(s.trim(), cli.port).context("--server")?);
+    }
+    if let Some(path) = &cli.servers_file {
+        servers.extend(
+            input::parse_servers(&read(path)?, cli.port)
+                .with_context(|| format!("parsing {}", path.display()))?,
+        );
+    }
+    let mut seen = std::collections::HashSet::new();
+    servers.retain(|s| seen.insert(s.clone()));
     if keys.is_empty() {
-        bail!("no keys in {}", cli.keys.display());
+        bail!("no keys in {keys_name}");
     }
     if servers.is_empty() {
-        bail!("no servers in {}", cli.servers.display());
+        bail!("no servers given");
     }
     if cli.probes_per_conn == 0 || cli.concurrency == 0 {
         bail!("--probes-per-conn and --concurrency must be at least 1");

@@ -38,7 +38,14 @@ fn table(results: &[ProbeResult], out: &mut impl Write) -> Result<()> {
     t.load_style(UTF8_FULL_CONDENSED)
         .set_content_arrangement(ContentArrangement::Dynamic)
         .set_header([
-            "SERVER", "USER", "KEY TYPE", "FINGERPRINT", "COMMENT", "RESULT", "DETAIL", "HOST KEY",
+            "SERVER",
+            "USER",
+            "KEY TYPE",
+            "FINGERPRINT",
+            "COMMENT",
+            "RESULT",
+            "DETAIL",
+            "HOST KEY",
         ]);
     for r in results {
         let (text, color) = match r.status {

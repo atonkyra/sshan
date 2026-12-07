@@ -108,7 +108,8 @@ pub fn parse_server(s: &str, default_port: u16) -> Result<Server> {
 mod tests {
     use super::*;
 
-    const ED: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+    const ED: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
 
     #[test]
     fn authorized_keys_ok() {
@@ -138,10 +139,34 @@ mod tests {
     fn servers() {
         let s = |x| parse_server(x, 22).unwrap();
         assert_eq!(s("host").port, 22);
-        assert_eq!(s("host:2222"), Server { host: "host".into(), port: 2222 });
-        assert_eq!(s("[::1]:2200"), Server { host: "::1".into(), port: 2200 });
-        assert_eq!(s("[::1]"), Server { host: "::1".into(), port: 22 });
-        assert_eq!(s("fe80::1"), Server { host: "fe80::1".into(), port: 22 });
+        assert_eq!(
+            s("host:2222"),
+            Server {
+                host: "host".into(),
+                port: 2222
+            }
+        );
+        assert_eq!(
+            s("[::1]:2200"),
+            Server {
+                host: "::1".into(),
+                port: 2200
+            }
+        );
+        assert_eq!(
+            s("[::1]"),
+            Server {
+                host: "::1".into(),
+                port: 22
+            }
+        );
+        assert_eq!(
+            s("fe80::1"),
+            Server {
+                host: "fe80::1".into(),
+                port: 22
+            }
+        );
         assert_eq!(s("[::1]:2200").label(), "[::1]:2200");
         assert!(parse_server("host:abc", 22).is_err());
         assert!(parse_server("[::1", 22).is_err());

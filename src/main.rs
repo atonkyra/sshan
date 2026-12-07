@@ -38,7 +38,13 @@ use probe::{Options, Status};
 #[command(version, verbatim_doc_comment)]
 struct Cli {
     /// Usernames to test; repeat the option or separate with commas
-    #[arg(short, long = "user", value_name = "USER", value_delimiter = ',', required = true)]
+    #[arg(
+        short,
+        long = "user",
+        value_name = "USER",
+        value_delimiter = ',',
+        required = true
+    )]
     users: Vec<String>,
 
     /// authorized_keys-style file with the public keys to test; `-` reads stdin
@@ -47,8 +53,13 @@ struct Cli {
 
     /// Server to probe as `host`, `host:port` or `[ipv6]:port`; repeat the option or
     /// separate with commas
-    #[arg(short, long = "server", value_name = "HOST[:PORT]", value_delimiter = ',',
-          required_unless_present = "servers_file")]
+    #[arg(
+        short,
+        long = "server",
+        value_name = "HOST[:PORT]",
+        value_delimiter = ',',
+        required_unless_present = "servers_file"
+    )]
     servers: Vec<String>,
 
     /// File with one server per line, in the same formats as --server

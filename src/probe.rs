@@ -13,11 +13,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use russh::client::AuthResult;
-use russh::{MethodKind, Signer};
 use russh::client;
+use russh::client::AuthResult;
 use russh::keys::agent::AgentIdentity;
 use russh::keys::{Algorithm, HashAlg, PublicKey, PublicKeyOrCertificate};
+use russh::{MethodKind, Signer};
 use serde::Serialize;
 
 use crate::input::Server;
@@ -109,8 +109,7 @@ impl client::Handler for ProbeHandler {
         let Some(path) = &self.strict_known_hosts else {
             return Ok(true);
         };
-        let verdict =
-            russh::keys::check_known_hosts_path(&self.host, self.port, &key, path);
+        let verdict = russh::keys::check_known_hosts_path(&self.host, self.port, &key, path);
         let reason = match verdict {
             Ok(true) => return Ok(true),
             Ok(false) => "host key not in known_hosts".to_string(),
@@ -186,7 +185,10 @@ async fn connect(
         }),
         Ok(Err(e)) => {
             if let Some(msg) = rejection.lock().unwrap().take() {
-                return Err(ConnectError { msg, dropped: false });
+                return Err(ConnectError {
+                    msg,
+                    dropped: false,
+                });
             }
             let dropped = match &e {
                 russh::Error::Disconnect | russh::Error::HUP => true,

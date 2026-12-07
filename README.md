@@ -67,3 +67,7 @@ The table also shows each server's host key type. The summary flags servers that
 - an unknown user was rejected
 - 10 keys with MaxAuthTries=3 gave correct results through reconnects and penalty backoff
 - strict host-key mode caught a changed key
+
+## License
+
+MIT, see [LICENSE](LICENSE).

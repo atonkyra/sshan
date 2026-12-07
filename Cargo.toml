@@ -3,6 +3,7 @@ name = "sshan"
 version = "0.1.0"
 edition = "2024"
 description = "Check which SSH public keys servers would accept for which users, without logging in"
+license = "MIT"
 
 [dependencies]
 anyhow = "1.0.105"
